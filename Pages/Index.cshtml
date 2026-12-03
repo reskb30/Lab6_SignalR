@@ -1,0 +1,160 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Студенти — SignalR";
+}
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Управління студентами (SignalR + EF Core)</h2>
+        <span id="connectionStatus" class="badge bg-secondary">Підключення...</span>
+    </div>
+
+    <div class="card p-4 mb-4 shadow-sm">
+        <h4 id="formTitle" class="mb-3">Додати студента</h4>
+        <form id="studentForm">
+            <input type="hidden" id="studentId" value="0" />
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label fw-bold">ПІБ:</label>
+                    <input type="text" id="fullName" class="form-control" required />
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label class="form-label fw-bold">Адреса:</label>
+                    <input type="text" id="address" class="form-control" required />
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Телефон:</label>
+                    <input type="text" id="phone" class="form-control" required />
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Дата народження:</label>
+                    <input type="date" id="birthDate" class="form-control" required />
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label fw-bold">Стипендія:</label>
+                    <input type="number" step="0.01" id="scholarship" class="form-control" required />
+                </div>
+            </div>
+            <button type="submit" class="btn btn-success">Зберегти</button>
+            <button type="button" class="btn btn-secondary ms-2" onclick="resetForm()">Очистити</button>
+        </form>
+    </div>
+
+    <table class="table table-striped table-hover shadow-sm">
+        <thead class="table-dark">
+            <tr>
+                <th>ПІБ</th>
+                <th>Адреса</th>
+                <th>Телефон</th>
+                <th>Дата народження</th>
+                <th>Стипендія</th>
+                <th>Дії</th>
+            </tr>
+        </thead>
+        <tbody id="studentsTableBody"></tbody>
+    </table>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+<script>
+    const statusBadge = document.getElementById('connectionStatus');
+
+    const connection = new signalR.HubConnectionBuilder()
+        .withUrl('/studentHub')
+        .withAutomaticReconnect()
+        .build();
+
+    connection.on('ReceiveStudents', (students) => {
+        const tbody = document.getElementById('studentsTableBody');
+        tbody.innerHTML = '';
+
+        students.forEach(s => {
+            const tr = document.createElement('tr');
+            const safeJson = JSON.stringify(s).replace(/'/g, "&#39;");
+            tr.innerHTML = `
+                <td>${s.fullName}</td>
+                <td>${s.address}</td>
+                <td>${s.phone}</td>
+                <td>${s.birthDate.split('T')[0]}</td>
+                <td>${s.scholarshipAmount}</td>
+                <td>
+                    <button class="btn btn-sm btn-warning" onclick='editStudent(${safeJson})'>Редагувати</button>
+                    <button class="btn btn-sm btn-danger ms-1" onclick='deleteStudent(${s.studentId})'>Видалити</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    });
+
+    connection.onreconnecting(() => {
+        statusBadge.className = 'badge bg-warning text-dark';
+        statusBadge.innerText = 'Перепідключення...';
+    });
+
+    connection.onreconnected(() => {
+        statusBadge.className = 'badge bg-success';
+        statusBadge.innerText = 'SignalR підключено';
+    });
+
+    async function start() {
+        try {
+            await connection.start();
+            statusBadge.className = 'badge bg-success';
+            statusBadge.innerText = 'SignalR підключено';
+            await connection.invoke('GetAllStudents');
+        } catch (err) {
+            statusBadge.className = 'badge bg-danger';
+            statusBadge.innerText = 'Помилка підключення';
+            console.error(err);
+            setTimeout(start, 3000);
+        }
+    }
+
+    start();
+
+    document.getElementById('studentForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const id = parseInt(document.getElementById('studentId').value);
+        const student = {
+            studentId: id,
+            fullName: document.getElementById('fullName').value,
+            address: document.getElementById('address').value,
+            phone: document.getElementById('phone').value,
+            birthDate: document.getElementById('birthDate').value,
+            scholarshipAmount: parseFloat(document.getElementById('scholarship').value)
+        };
+
+        if (id === 0) {
+            await connection.invoke('AddStudent', student);
+        } else {
+            await connection.invoke('UpdateStudent', student);
+        }
+
+        resetForm();
+    });
+
+    function editStudent(s) {
+        document.getElementById('formTitle').innerText = 'Редагувати студента';
+        document.getElementById('studentId').value = s.studentId;
+        document.getElementById('fullName').value = s.fullName;
+        document.getElementById('address').value = s.address;
+        document.getElementById('phone').value = s.phone;
+        document.getElementById('birthDate').value = s.birthDate.split('T')[0];
+        document.getElementById('scholarship').value = s.scholarshipAmount;
+        window.scrollTo(0, 0);
+    }
+
+    async function deleteStudent(id) {
+        if (confirm('Ви впевнені, що хочете видалити цього студента?')) {
+            await connection.invoke('DeleteStudent', id);
+        }
+    }
+
+    function resetForm() {
+        document.getElementById('formTitle').innerText = 'Додати студента';
+        document.getElementById('studentId').value = '0';
+        document.getElementById('studentForm').reset();
+    }
+</script>
